@@ -18,9 +18,15 @@ export const slug = (t) => String(t || 'proyecto')
 // ---------------------------------------------------------------- catálogo
 export async function catalogoMaestro(){
   if(!hayNube || !sesion.perfil) return catalogoLocal.map(x => ({ ...x, ambito: 'maestro' }));
+  // Sólo los conceptos del ámbito de electrolineras. El catálogo maestro es
+  // compartido: carga residencial (ámbito `cr`, beyond-platform#26) vive en
+  // la misma tabla y no debe aparecer en el estimador. Requiere la columna
+  // `ambitos` de la Fase 1B del Core, que existe en Beyond DEV; por eso este
+  // filtro va en la rama que consume DEV y no en main mientras PROD no la tenga
+  // (sin la columna, el error haría caer en silencio al catálogo local).
   const { data, error } = await supabase.from('conceptos')
     .select('codigo, categoria, nombre, unidad, precio, taxonomia, aplicabilidad, fuente, fecha_ref')
-    .eq('activo', true).order('codigo');
+    .eq('activo', true).contains('ambitos', ['ec']).order('codigo');
   if(error || !data?.length) return catalogoLocal.map(x => ({ ...x, ambito: 'maestro' }));
   return data.map(r => ({
     c: r.codigo, cat: r.categoria, n: r.nombre, u: r.unidad, pu: Number(r.precio),
@@ -138,6 +144,29 @@ export async function guardarProyecto(id, { nombre, ubicacion, estado }){
 export async function leerProyecto(id){
   if(!hayNube || !sesion.perfil) return leerLocal().find(p => p.id === id) || null;
   const { data, error } = await supabase.from('proyectos').select('*').eq('id', id).maybeSingle();
+  if(error) throw error;
+  return data;
+}
+
+/* LECTURA DEL PORTAL DE INVERSIONISTAS (issue #9).
+   ================================================
+   Un solo proyecto, por identificador, y con las columnas nombradas: no
+   `select('*')`. La diferencia importa aunque la sesión sea interna y ya
+   tenga derecho a todo: lo que no se pide no se puede filtrar por accidente,
+   y este `select` es lo que va a quedar escrito cuando el portal definitivo
+   pase a leer con las políticas de invitado.
+
+   Es SOLO LECTURA. Esta función no escribe, no llama a ningún RPC y no toca
+   `actualizado_en`.
+
+   `clave`, `creado_por`, `actualizado_por` y las marcas de tiempo
+   administrativas NO se piden: el portal no las enseña. */
+export async function leerProyectoPortal(id){
+  if(!id) return null;
+  if(!hayNube || !sesion.perfil) return null;
+  const { data, error } = await supabase.from('proyectos')
+    .select('id, nombre, ubicacion, estado')
+    .eq('id', id).maybeSingle();
   if(error) throw error;
   return data;
 }
