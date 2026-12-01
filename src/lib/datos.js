@@ -18,9 +18,15 @@ export const slug = (t) => String(t || 'proyecto')
 // ---------------------------------------------------------------- catálogo
 export async function catalogoMaestro(){
   if(!hayNube || !sesion.perfil) return catalogoLocal.map(x => ({ ...x, ambito: 'maestro' }));
+  // Sólo los conceptos del ámbito de electrolineras. El catálogo maestro es
+  // compartido: carga residencial (ámbito `cr`, beyond-platform#26) vive en
+  // la misma tabla y no debe aparecer en el estimador. Requiere la columna
+  // `ambitos` de la Fase 1B del Core, que existe en Beyond DEV; por eso este
+  // filtro va en la rama que consume DEV y no en main mientras PROD no la tenga
+  // (sin la columna, el error haría caer en silencio al catálogo local).
   const { data, error } = await supabase.from('conceptos')
     .select('codigo, categoria, nombre, unidad, precio, taxonomia, aplicabilidad, fuente, fecha_ref')
-    .eq('activo', true).order('codigo');
+    .eq('activo', true).contains('ambitos', ['ec']).order('codigo');
   if(error || !data?.length) return catalogoLocal.map(x => ({ ...x, ambito: 'maestro' }));
   return data.map(r => ({
     c: r.codigo, cat: r.categoria, n: r.nombre, u: r.unidad, pu: Number(r.precio),
